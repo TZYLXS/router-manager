@@ -158,6 +158,12 @@
       <div class="panel">
         <div class="panel-head"><h2>路由器登录账号</h2></div>
         <form id="credForm" autocomplete="off">
+          <div class="form-row cred-mode">
+            <span class="muted">采集模式</span>
+            <span id="credModeBadge" class="badge">--</span>
+            <button type="button" class="btn" id="modeRealBtn">切换到真实设备</button>
+            <button type="button" class="btn" id="modeMockBtn">使用演示数据</button>
+          </div>
           <div class="form-row cred-form">
             <label>管理账号
               <input id="credUser" name="username" maxlength="64" placeholder="admin" autocomplete="off">

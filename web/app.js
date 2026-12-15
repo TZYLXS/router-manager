@@ -374,17 +374,28 @@ function fillCredentialForm() {
   const passInput = $("credPass");
   const hint = $("credHint");
   const envName = $("credEnvName");
+  const modeBadge = $("credModeBadge");
+  const realBtn = $("modeRealBtn");
+  const mockBtn = $("modeMockBtn");
 
   userInput.value = d.username || "admin";
   if (passInput) passInput.value = "";
   if (envName) envName.textContent = d.password_env || "RM_PASSWORD_*";
 
+  const isMock = d.auth_supported === false || d.demo_mode === true;
+  if (modeBadge) {
+    modeBadge.textContent = isMock ? "演示数据" : "真实设备";
+    modeBadge.className = isMock ? "badge mock" : "badge ok";
+  }
+  if (realBtn) realBtn.classList.toggle("hidden", !isMock);
+  if (mockBtn) mockBtn.classList.toggle("hidden", isMock);
+
   if (!d.id) {
     hint.textContent = "尚未配置设备。";
     return;
   }
-  if (d.auth_supported === false) {
-    hint.textContent = "当前为仿真（Mock）适配器，无需真实登录账号；切换为 tplink_dynaform 后再填写。";
+  if (isMock) {
+    hint.textContent = "当前显示的是内置演示数据，不是真实路由器。填写并保存账号密码后会自动切换到真实采集；也可点上方“切换到真实设备”。";
     return;
   }
   const hints = {
@@ -394,6 +405,48 @@ function fillCredentialForm() {
     none: "尚未配置密码，请输入路由器管理账号与密码后保存。",
   };
   hint.textContent = hints[d.password_source] || hints.none;
+}
+
+async function switchAdapter(kind) {
+  const d = currentDevice();
+  const result = $("credResult");
+  if (!d.id) return;
+  const btn = kind === "mock" ? $("modeMockBtn") : $("modeRealBtn");
+  if (btn) btn.disabled = true;
+  result.textContent = kind === "mock" ? "正在切换到演示模式..." : "正在切换到真实适配器...";
+  try {
+    await api(`/api/devices/${encodeURIComponent(d.id)}/adapter`, {
+      method: "POST",
+      body: JSON.stringify({ adapter: kind }),
+    });
+    await loadDevices();
+    fillCredentialForm();
+
+    if (kind === "mock") {
+      result.textContent = "已切换到演示数据模式。";
+      await pollNow();
+      return;
+    }
+
+    if (currentDevice().has_password) {
+      result.textContent = "已切换到真实适配器，正在登录...";
+      try {
+        await api(`/api/devices/${encodeURIComponent(d.id)}/connect`, { method: "POST" });
+        await pollNow();
+        result.textContent = "登录成功，首次采集已完成。";
+      } catch (err) {
+        result.textContent = `已切换到真实模式，但登录失败（${err.code || "error"}）：${err.message}`;
+      }
+    } else {
+      result.textContent = "已切换到真实适配器，请输入路由器账号密码并保存。";
+      const pass = $("credPass");
+      if (pass) pass.focus();
+    }
+  } catch (err) {
+    result.textContent = `切换失败：${err.message}`;
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 }
 
 async function submitCredentials({ test }) {
@@ -419,7 +472,7 @@ async function submitCredentials({ test }) {
   buttons.forEach((b) => { if (b) b.disabled = true; });
   result.textContent = "正在保存...";
   try {
-    await api(`/api/devices/${encodeURIComponent(d.id)}/credentials`, {
+    const saved = await api(`/api/devices/${encodeURIComponent(d.id)}/credentials`, {
       method: "POST",
       body: JSON.stringify(body),
     });
@@ -427,12 +480,16 @@ async function submitCredentials({ test }) {
     fillCredentialForm();
 
     if (!test) {
-      result.textContent = "账号配置已保存。";
+      result.textContent = saved && saved.adapter_switched
+        ? "账号已保存，并已自动切换到真实采集模式；点“保存并测试连接”立即登录。"
+        : "账号配置已保存。";
       showAlert("账号配置已保存", true);
       return;
     }
 
-    result.textContent = "已保存，正在登录路由器...";
+    result.textContent = saved && saved.adapter_switched
+      ? "已切换到真实适配器，正在登录路由器..."
+      : "已保存，正在登录路由器...";
     try {
       await api(`/api/devices/${encodeURIComponent(d.id)}/connect`, { method: "POST" });
       result.textContent = "登录成功，正在采集状态...";
@@ -532,6 +589,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   });
   $("credSaveBtn").addEventListener("click", () => submitCredentials({ test: false }));
   $("credClearBtn").addEventListener("click", clearCredentials);
+  $("modeRealBtn").addEventListener("click", () => switchAdapter("tplink_dynaform"));
+  $("modeMockBtn").addEventListener("click", () => switchAdapter("mock"));
   $("wifiForm").addEventListener("submit", (e) => {
     e.preventDefault();
     const form = new FormData(e.target);

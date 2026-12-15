@@ -20,11 +20,15 @@ from .adapters import (
 from .config import (
     LOG_DIR,
     WEB_DIR,
+    infer_real_adapter,
+    is_mock_adapter,
     load_config,
     load_credentials,
+    normalize_adapter_kind,
     public_device_config,
     resolve_device_credentials,
     save_credentials,
+    update_device_on_disk,
 )
 from .monitor import Monitor
 from .storage import Store, now_iso, redact
@@ -51,6 +55,36 @@ def setup_logging() -> Path:
 
 CONFIG = load_config()
 STORE = Store()
+
+
+def _startup_migrate_adapters() -> None:
+    """存量实例兼容：默认演示适配器在已有真实凭据时升级为真实适配器。
+
+    用户在界面手动固定过适配器（adapter_manual=true）时完全尊重其选择。
+    仅修改磁盘 config.json 的 adapter 字段，不触碰凭据文件。
+    """
+    for device in CONFIG.get("devices", []):
+        device_id = str(device.get("id", ""))
+        if not device_id or device.get("adapter_manual"):
+            continue
+        if is_mock_adapter(device.get("adapter")) and device.get("password"):
+            new_kind = infer_real_adapter(device)
+            old_kind = device.get("adapter")
+            device["adapter"] = new_kind
+            try:
+                update_device_on_disk(device_id, {"adapter": new_kind})
+            except OSError:
+                logger.warning(
+                    "适配器自动迁移写盘失败 device=%s（内存仍切换）", device_id
+                )
+            logger.info(
+                "设备 %s 已由 %s 自动切换到 %s（检测到已保存凭据）",
+                device_id, old_kind, new_kind,
+            )
+
+
+_startup_migrate_adapters()
+
 ADAPTERS = {}
 for device in CONFIG.get("devices", []):
     if device.get("enabled", True):
@@ -213,6 +247,9 @@ class Handler(BaseHTTPRequestHandler):
             if action == "credentials":
                 self._handle_credentials(device_id, body)
                 return
+            if action == "adapter":
+                self._handle_adapter(device_id, body)
+                return
 
         if path == "/api/poll":
             device_id = self._device_id(query, body)
@@ -255,6 +292,73 @@ class Handler(BaseHTTPRequestHandler):
             adapter.password = password
             if hasattr(adapter, "reset_session"):
                 adapter.reset_session()
+
+    def _rebuild_adapter(self, device_id: str):
+        """按当前设备配置重建运行时适配器，并丢弃旧适配器的采集缓存。"""
+        device = self._find_device_config(device_id)
+        if device is None:
+            return None
+        adapter = create_adapter(device)
+        ADAPTERS[device_id] = adapter
+        MONITOR.reset_device(device_id)
+        return adapter
+
+    def _maybe_upgrade_from_mock(self, device_id: str, device: dict) -> bool:
+        """保存了真实凭据后，把未手动固定的演示设备升级到真实适配器。"""
+        if device.get("adapter_manual"):
+            return False
+        if not is_mock_adapter(device.get("adapter")):
+            return False
+        if not device.get("password"):
+            return False
+        new_kind = infer_real_adapter(device)
+        old_kind = device.get("adapter")
+        device["adapter"] = new_kind
+        try:
+            update_device_on_disk(device_id, {"adapter": new_kind})
+        except OSError:
+            logger.warning("适配器切换写盘失败 device=%s（内存仍切换）", device_id)
+        self._rebuild_adapter(device_id)
+        logger.info("设备 %s 由 %s 切换到 %s", device_id, old_kind, new_kind)
+        return True
+
+    def _handle_adapter(self, device_id: str, body: dict) -> None:
+        device = self._find_device_config(device_id)
+        if device is None or device_id not in ADAPTERS:
+            self._json(404, {"ok": False, "error": "设备不存在或未启用"})
+            return
+
+        target = normalize_adapter_kind(body.get("adapter"))
+        if target is None:
+            self._json(400, {
+                "ok": False,
+                "code": "invalid_adapter",
+                "error": f"不支持的适配器类型：{body.get('adapter')}",
+            })
+            return
+
+        old_kind = str(device.get("adapter") or "")
+        device["adapter"] = target
+        # 用户通过界面显式选择后，启动/保存凭据的自动迁移不再覆盖。
+        device["adapter_manual"] = True
+        persisted = update_device_on_disk(device_id, {
+            "adapter": target,
+            "adapter_manual": True,
+        })
+        self._rebuild_adapter(device_id)
+
+        STORE.append("audit", {
+            "device_id": device_id,
+            "source": "web",
+            "action": "adapter_switch",
+            "status": "success",
+            "params": {"from": old_kind, "to": target, "persisted": persisted},
+        })
+        self._json(200, {
+            "ok": True,
+            "adapter_switched": old_kind != target,
+            "device": public_device_config(device),
+        })
 
     def _handle_credentials(self, device_id: str, body: dict) -> None:
         device = self._find_device_config(device_id)
@@ -332,9 +436,12 @@ class Handler(BaseHTTPRequestHandler):
                         "error": "请输入路由器管理密码",
                     })
                     return
+                self._apply_device_secret(device_id, device)
+                switched = self._maybe_upgrade_from_mock(device_id, device)
                 self._json(200, {
                     "ok": True,
                     "changed": False,
+                    "adapter_switched": switched,
                     "device": public_device_config(device),
                 })
                 return
@@ -343,16 +450,19 @@ class Handler(BaseHTTPRequestHandler):
             devices[device_id] = entry
             save_credentials(creds)
             self._apply_device_secret(device_id, device)
+            switched = self._maybe_upgrade_from_mock(device_id, device)
 
             audit_record["params"] = {
                 "username": device.get("username") or "",
                 "password_changed": password_changed,
                 "password_source": device.get("password_source"),
+                "adapter_switched": switched,
             }
             finish("success")
             self._json(200, {
                 "ok": True,
                 "changed": True,
+                "adapter_switched": switched,
                 "device": public_device_config(device),
             })
         except OSError as exc:

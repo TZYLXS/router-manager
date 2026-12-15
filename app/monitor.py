@@ -61,6 +61,29 @@ class Monitor:
                 return bool(dev.get("enabled", True))
         return False
 
+    def reset_device(self, device_id: str) -> None:
+        """切换适配器后丢弃旧缓存与事件基线。
+
+        避免演示数据与真实采集的终端 MAC 集合不同，被误判为批量上下线；
+        同时用“切换中”占位覆盖磁盘上的旧 latest 快照，防止重启后短暂回显仿真数据。
+        """
+        with self._lock:
+            self._latest.pop(device_id, None)
+            self._last_error.pop(device_id, None)
+        self._baseline.discard(device_id)
+        try:
+            self.store.save_state(
+                f"latest-{device_id}",
+                {
+                    "ts": now_iso(),
+                    "device_id": device_id,
+                    "ok": False,
+                    "switching": True,
+                },
+            )
+        except Exception:  # noqa: BLE001 - 占位写失败不影响切换
+            pass
+
     def poll_now(self, device_id: str) -> dict[str, Any]:
         adapter = self.adapters[device_id]
         try:

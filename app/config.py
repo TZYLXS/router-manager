@@ -176,6 +176,7 @@ def load_config() -> dict[str, Any]:
 def public_device_config(device: dict[str, Any]) -> dict[str, Any]:
     """返回可给前端的设备配置，去除密码等敏感字段。"""
     adapter_kind = str(device.get("adapter", "")).lower()
+    is_mock = adapter_kind in MOCK_ADAPTER_KINDS
     return {
         "id": device.get("id"),
         "name": device.get("name"),
@@ -188,6 +189,83 @@ def public_device_config(device: dict[str, Any]) -> dict[str, Any]:
         # ui=界面保存；env=环境变量；config=配置文件兜底；none=未配置。
         "password_source": device.get("password_source", "none"),
         "password_env": password_env_name(str(device.get("id", ""))),
-        # Mock/仿真适配器不需要真实登录，前端据此决定是否展示凭据表单。
-        "auth_supported": adapter_kind not in {"mock", "simulate", "demo"},
+        # 用户是否在界面手动固定过适配器（手动选择后不做自动迁移）。
+        "adapter_manual": bool(device.get("adapter_manual", False)),
+        # 演示模式与是否支持真实登录；前端据此展示模式切换与凭据表单。
+        "demo_mode": is_mock,
+        "auth_supported": not is_mock,
     }
+
+
+MOCK_ADAPTER_KINDS = {"mock", "simulate", "demo"}
+REAL_ADAPTER_KINDS = {"tplink_dynaform"}
+# 当前唯一的真实适配器实现；未来支持更多固件时再按厂商/型号推断。
+DEFAULT_REAL_ADAPTER = "tplink_dynaform"
+# 允许通过接口写回磁盘 config.json 的设备字段白名单（绝不含密码）。
+DISK_DEVICE_WRITABLE_FIELDS = {"adapter", "adapter_manual", "real_adapter"}
+
+
+def is_mock_adapter(kind: str | None) -> bool:
+    return str(kind or "").strip().lower() in MOCK_ADAPTER_KINDS
+
+
+def normalize_adapter_kind(kind: str | None) -> str | None:
+    """把外部传入的适配器标识归一化为内部类型；非法值返回 None。"""
+    value = str(kind or "").strip().lower()
+    if value in MOCK_ADAPTER_KINDS:
+        return "mock"
+    if value in {"tplink", "tplink_dynaform", "tplink-ctc", "wta301"}:
+        return "tplink_dynaform"
+    return None
+
+
+def infer_real_adapter(device: dict[str, Any]) -> str:
+    hint = str(device.get("real_adapter") or "").strip().lower()
+    if hint in REAL_ADAPTER_KINDS:
+        return hint
+    return DEFAULT_REAL_ADAPTER
+
+
+def update_device_on_disk(device_id: str, fields: dict[str, Any]) -> bool:
+    """只更新磁盘 config.json 中指定设备的非密白名单字段。
+
+    直接基于磁盘 JSON 修改并原子替换，避免把运行时注入的 password、
+    _file_password 等内存字段写回配置文件。
+    """
+    if not CONFIG_PATH.exists():
+        return False
+    allowed = {k: v for k, v in fields.items() if k in DISK_DEVICE_WRITABLE_FIELDS}
+    if not allowed:
+        return False
+    try:
+        raw = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return False
+    devices = raw.get("devices")
+    if not isinstance(devices, list):
+        return False
+
+    found = False
+    for dev in devices:
+        if isinstance(dev, dict) and str(dev.get("id")) == str(device_id):
+            dev.update(allowed)
+            found = True
+            break
+    if not found:
+        return False
+
+    tmp_path = CONFIG_PATH.with_name(CONFIG_PATH.name + ".tmp")
+    try:
+        mode = CONFIG_PATH.stat().st_mode & 0o777
+    except OSError:
+        mode = 0o644
+    tmp_path.write_text(
+        json.dumps(raw, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    try:
+        os.chmod(tmp_path, mode)
+    except OSError:
+        pass
+    os.replace(tmp_path, CONFIG_PATH)
+    return True

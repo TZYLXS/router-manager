@@ -13,4 +13,4 @@ desktop_applaunchname=router-manager.main
 service_port=8890
 checkport=false
 ctl_stop=true
-changelog=1.0.0：首个正式版本。新增明/暗主题切换（跟随系统并记忆选择），更新面板与 fnOS 品牌图标；管理账号密码支持在 Web 面板直接填写、保存并测试连接，凭据独立存储于 600 权限文件且不回显、不写入日志与安装包；打通 WTA301 真实登录（securityEncode 密码混淆、stok 会话）与 /ds 只读采集，覆盖 WAN/终端/Mesh/Wi-Fi，登录失败按错误码退避避免触发锁定。
+changelog=1.0.0：首个正式版本。新增明/暗主题切换（跟随系统并记忆选择），更新面板与 fnOS 品牌图标；管理账号密码支持在 Web 面板直接填写、保存并测试连接，凭据独立存储于 600 权限文件且不回显、不写入日志与安装包；打通 WTA301 真实登录（securityEncode 密码混淆、stok 会话）与 /ds 只读采集，覆盖 WAN/终端/Mesh/Wi-Fi，登录失败按错误码退避避免触发锁定。修复演示模式下保存账号后仍显示仿真数据的问题：保存有效凭据后自动切换到真实适配器并重新采集，接入页支持手动切换真实/演示采集模式。
