@@ -1,0 +1,9 @@
+# 统一文本换行，避免 Windows 检出 CRLF 影响 fnOS/Linux 构建脚本
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.ico binary
+*.fpk binary
+*.tar.gz binary
+*.tgz binary

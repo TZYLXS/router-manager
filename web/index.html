@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>运营商路由器管理器</title>
+  <link rel="icon" type="image/png" href="/icon.png">
+  <link rel="apple-touch-icon" href="/icon.png">
+  <link rel="stylesheet" href="/styles.css">
+  <script>
+    // 首屏渲染前确定主题，避免明暗闪烁；手动选择优先，否则跟随系统。
+    (function () {
+      try {
+        var saved = localStorage.getItem("rm-theme");
+        var theme = saved ||
+          (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches
+            ? "light" : "dark");
+        document.documentElement.setAttribute("data-theme", theme);
+      } catch (e) {
+        document.documentElement.setAttribute("data-theme", "dark");
+      }
+    })();
+  </script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo"><img src="/icon.png" alt="路由管家图标"></span>
+      <div class="brand-text">
+        <h1>运营商路由器管理器</h1>
+        <span class="sub">EasyMesh / e-Link 本地采集 · 巡检 · 审计</span>
+      </div>
+    </div>
+    <div class="top-actions">
+      <button id="themeBtn" class="btn icon-btn" type="button"
+              title="切换明暗主题" aria-label="切换明暗主题">
+        <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="4"></circle>
+          <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path>
+        </svg>
+        <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+        </svg>
+      </button>
+      <select id="deviceSelect" aria-label="选择设备"></select>
+      <span id="modeBadge" class="badge">未连接</span>
+      <span id="lastTs" class="last-ts">尚未采集</span>
+      <button id="pollBtn" class="btn primary">立即巡检</button>
+    </div>
+  </header>
+
+  <nav class="tabs" id="tabs">
+    <button class="tab active" data-tab="overview">总览</button>
+    <button class="tab" data-tab="clients">终端</button>
+    <button class="tab" data-tab="mesh">Mesh 拓扑</button>
+    <button class="tab" data-tab="wifi">Wi-Fi</button>
+    <button class="tab" data-tab="events">事件</button>
+    <button class="tab" data-tab="system">审计 / 备份 / 接入</button>
+  </nav>
+
+  <main class="content">
+    <div id="alert" class="alert hidden"></div>
+
+    <section class="view active" data-view="overview">
+      <div id="overviewCards" class="card-grid"></div>
+      <div class="panel-grid two">
+        <div class="panel">
+          <div class="panel-head"><h2>设备信息</h2></div>
+          <div id="deviceInfo" class="kv"></div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h2>WAN / 上联</h2></div>
+          <div id="wanInfo" class="kv"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="view" data-view="clients">
+      <div class="panel">
+        <div class="panel-head">
+          <h2>在线终端</h2>
+          <span id="clientsCount" class="muted"></span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>名称</th><th>IP</th><th>MAC</th><th>接入方式</th>
+                <th>信号</th><th>速率</th><th>状态</th>
+              </tr>
+            </thead>
+            <tbody id="clientsBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section class="view" data-view="mesh">
+      <div class="panel">
+        <div class="panel-head"><h2>EasyMesh / 易展节点</h2><span id="meshStandard" class="muted"></span></div>
+        <div id="meshView" class="mesh-grid"></div>
+      </div>
+    </section>
+
+    <section class="view" data-view="wifi">
+      <div class="panel">
+        <div class="panel-head"><h2>无线网络</h2></div>
+        <div id="wifiView" class="wifi-grid"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2>写操作（需二次确认并记录审计）</h2></div>
+        <form id="wifiForm" class="form-row">
+          <label>频段
+            <select name="band"><option>5G</option><option>2.4G</option></select>
+          </label>
+          <label>新 SSID
+            <input name="ssid" maxlength="32" placeholder="留空则不修改">
+          </label>
+          <label>信道
+            <input name="channel" placeholder="auto / 44 / 6">
+          </label>
+          <button type="submit" class="btn danger">保存 Wi-Fi（仿真）</button>
+        </form>
+        <p class="muted">真实 TP-Link 固件写接口尚未完成协议适配，当前仅 Mock 适配器会接受操作。</p>
+      </div>
+    </section>
+
+    <section class="view" data-view="events">
+      <div class="panel">
+        <div class="panel-head">
+          <h2>巡检事件</h2>
+          <button id="refreshEvents" class="btn">刷新</button>
+        </div>
+        <div id="eventsList" class="event-list"></div>
+      </div>
+    </section>
+
+    <section class="view" data-view="system">
+      <div class="panel-grid two">
+        <div class="panel">
+          <div class="panel-head"><h2>操作审计</h2><button id="refreshAudit" class="btn">刷新</button></div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>时间</th><th>操作</th><th>状态</th><th>参数/错误</th></tr></thead>
+              <tbody id="auditBody"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h2>配置备份</h2></div>
+          <div class="action-stack">
+            <button id="backupBtn" class="btn primary">立即备份当前状态</button>
+            <button id="rebootBtn" class="btn danger">重启路由器</button>
+          </div>
+          <div id="backupList" class="file-list"></div>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2>路由器登录账号</h2></div>
+        <form id="credForm" autocomplete="off">
+          <div class="form-row cred-form">
+            <label>管理账号
+              <input id="credUser" name="username" maxlength="64" placeholder="admin" autocomplete="off">
+            </label>
+            <label class="cred-pass">管理密码
+              <input id="credPass" name="password" type="password" maxlength="128"
+                     placeholder="留空表示不修改已保存密码" autocomplete="new-password">
+            </label>
+          </div>
+          <div class="form-row">
+            <button type="submit" class="btn primary" id="credConnectBtn">保存并测试连接</button>
+            <button type="button" class="btn" id="credSaveBtn">仅保存</button>
+            <button type="button" class="btn danger" id="credClearBtn">清除已保存密码</button>
+          </div>
+          <p id="credHint" class="muted"></p>
+          <pre id="credResult" class="code-block">密码仅保存在本机应用数据目录（credentials.json，权限 600），不会回显、写入日志或安装包。</pre>
+        </form>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head"><h2>接入诊断</h2></div>
+        <div class="form-row">
+          <button id="probeBtn" class="btn">免登录指纹探测</button>
+          <button id="connectBtn" class="btn">用已保存凭据测试登录</button>
+        </div>
+        <pre id="probeResult" class="code-block">尚未探测。</pre>
+        <p class="muted">
+          连续认证失败或单管理员在线时，路由器可能返回 <code>-40401</code> / <code>-40413</code> 或临时锁定；
+          请等待冷却、退出其他管理会话后再试，不要高频提交密码。也可通过环境变量
+          <code id="credEnvName">RM_PASSWORD_*</code> 注入密码（适合无人值守部署）。
+        </p>
+      </div>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>

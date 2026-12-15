@@ -1,0 +1,16 @@
+appname=router-manager
+version=1.0.0
+display_name=路由管家
+desc=运营商路由器本地管理器：拓扑与终端只读巡检、弱信号与离线告警、配置备份与变更审计。已打通 TP-Link 电信定制机型（WTA301 等）真实登录与状态采集，管理账号密码可直接在面板填写并安全保存，未配置密码时可回退内置模拟数据演示。服务仅在可信局域网内访问，写操作需二次确认并记录审计。
+source=thirdparty
+platform=x86
+arch=x86_64
+maintainer=TZYLXS
+maintainer_url=https://github.com/TZYLXS
+distributor=TZYLXS
+desktop_uidir=ui
+desktop_applaunchname=router-manager.main
+service_port=8890
+checkport=false
+ctl_stop=true
+changelog=1.0.0：首个正式版本。新增明/暗主题切换（跟随系统并记忆选择），更新面板与 fnOS 品牌图标；管理账号密码支持在 Web 面板直接填写、保存并测试连接，凭据独立存储于 600 权限文件且不回显、不写入日志与安装包；打通 WTA301 真实登录（securityEncode 密码混淆、stok 会话）与 /ds 只读采集，覆盖 WAN/终端/Mesh/Wi-Fi，登录失败按错误码退避避免触发锁定。

@@ -1,0 +1,24 @@
+__pycache__/
+*.pyc
+config.json
+data/
+logs/
+.venv/
+*.log
+
+# 界面保存的凭据与部署环境变量（仅保留 *.example 模板）
+credentials.json
+device.env
+
+# 构建产物与签名安装包（通过 GitHub Releases 分发，不提交到仓库）
+build/
+dist/
+*.fpk
+*.tar.gz
+
+# 编辑器 / 系统
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
