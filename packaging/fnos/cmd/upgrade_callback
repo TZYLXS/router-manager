@@ -1,4 +1,21 @@
 #!/bin/bash
-# 升级后停止旧进程，下次启动使用新代码；数据目录保持不变。
-"/var/apps/${TRIM_APPNAME:-router-manager}/cmd/main" stop >/dev/null 2>&1 || true
+# 升级后停止旧进程；把历史 root 数据目录收敛给专用包用户，再由新脚本启动。
+set -u
+
+APPNAME="${TRIM_APPNAME:-router-manager}"
+APPDEST="${TRIM_APPDEST:-/var/apps/${APPNAME}}"
+DATA_DIR="${TRIM_PKGVAR:-/var/apps/${APPNAME}/var}"
+RUN_USER="${TRIM_USERNAME:-${APPNAME}}"
+RUN_GROUP="${TRIM_GROUPNAME:-${APPNAME}}"
+
+"${APPDEST}/cmd/main" stop >/dev/null 2>&1 || true
+
+# 旧版本可能以 root 写入 TRIM_PKGVAR；升级到包用户版本前交还属主。
+if [ "$(id -u 2>/dev/null || echo 1)" = "0" ] && id "${RUN_USER}" >/dev/null 2>&1; then
+  chown -R "${RUN_USER}:${RUN_GROUP}" "${DATA_DIR}" 2>/dev/null \
+    || chown -R "${RUN_USER}" "${DATA_DIR}" 2>/dev/null || true
+  [ -f "${DATA_DIR}/credentials.json" ] && chmod 600 "${DATA_DIR}/credentials.json" 2>/dev/null || true
+  [ -f "${DATA_DIR}/device.env" ] && chmod 600 "${DATA_DIR}/device.env" 2>/dev/null || true
+fi
+
 exit 0

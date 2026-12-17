@@ -1,12 +1,30 @@
 #!/bin/bash
-# 安装完成：准备可写数据/日志目录，并放入设备密码环境变量模板。
-mkdir -p "${TRIM_PKGVAR}/logs" 2>/dev/null
-chmod 755 "${TRIM_PKGVAR}" 2>/dev/null
+# 安装完成：准备可写数据/日志目录、设备密码环境变量模板，并收敛属主与权限。
+set -u
 
-if [ ! -f "${TRIM_PKGVAR}/device.env" ]; then
+APPNAME="${TRIM_APPNAME:-router-manager}"
+DATA_DIR="${TRIM_PKGVAR:-/var/apps/${APPNAME}/var}"
+RUN_USER="${TRIM_USERNAME:-${APPNAME}}"
+RUN_GROUP="${TRIM_GROUPNAME:-${APPNAME}}"
+
+mkdir -p "${DATA_DIR}/logs" 2>/dev/null || true
+chmod 755 "${DATA_DIR}" 2>/dev/null || true
+
+if [ ! -f "${DATA_DIR}/device.env" ]; then
   if [ -f "${TRIM_APPDEST}/server/device.env.example" ]; then
-    cp "${TRIM_APPDEST}/server/device.env.example" "${TRIM_PKGVAR}/device.env"
-    chmod 600 "${TRIM_PKGVAR}/device.env" 2>/dev/null
+    cp "${TRIM_APPDEST}/server/device.env.example" "${DATA_DIR}/device.env"
   fi
 fi
+
+# 凭据/环境文件仅属主可读写。
+[ -f "${DATA_DIR}/device.env" ] && chmod 600 "${DATA_DIR}/device.env" 2>/dev/null || true
+[ -f "${DATA_DIR}/credentials.json" ] && chmod 600 "${DATA_DIR}/credentials.json" 2>/dev/null || true
+
+# 生命周期脚本以特权身份运行时，把数据目录交给专用包用户；
+# run-as=package 下脚本本身即包用户，系统已赋权，跳过 chown。
+if [ "$(id -u 2>/dev/null || echo 1)" = "0" ] && id "${RUN_USER}" >/dev/null 2>&1; then
+  chown -R "${RUN_USER}:${RUN_GROUP}" "${DATA_DIR}" 2>/dev/null \
+    || chown -R "${RUN_USER}" "${DATA_DIR}" 2>/dev/null || true
+fi
+
 exit 0

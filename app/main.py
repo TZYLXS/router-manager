@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import socket
 import sys
 from datetime import datetime
@@ -608,6 +609,24 @@ def find_available_port(host: str, start_port: int, attempts: int = 10) -> int:
 
 def main() -> int:
     log_path = setup_logging()
+
+    # 记录常驻进程的真实运行身份，便于部署审计与 fnOS 上架核查。
+    import getpass
+
+    try:
+        run_user = getpass.getuser()
+    except Exception:  # noqa: BLE001
+        run_user = str(os.geteuid())
+    logger.info(
+        "router-manager %s 启动，运行身份 uid=%s user=%s",
+        __version__, os.geteuid(), run_user,
+    )
+    if os.geteuid() == 0:
+        logger.warning(
+            "服务当前以 root 运行；fnOS 上架版本应通过 config/privilege 的 "
+            "run-as=package 与启动脚本降权，使用专用包用户。"
+        )
+
     host = str(CONFIG.get("host", "127.0.0.1"))
     port = find_available_port(host, int(CONFIG.get("port", 8890)))
     httpd = ThreadingHTTPServer((host, port), Handler)
